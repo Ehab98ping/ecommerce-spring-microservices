@@ -1,0 +1,232 @@
+services:
+  # discovery server
+  naming-server:
+    build: ./naming-server
+    ports:
+      - "8761:8761"
+    networks:
+      - microservices-network
+
+  # databases
+  product-service-db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: product-service-db
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - product-db-data:/var/lib/postgresql
+    networks:
+      - microservices-network
+
+  order-service-db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: order-service-db
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5433:5432"
+    volumes:
+      - order-db-data:/var/lib/postgresql
+    networks:
+      - microservices-network
+
+  inventory-service-db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: inventory-service-db
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5434:5432"
+    volumes:
+      - inventory-db-data:/var/lib/postgresql
+    networks:
+      - microservices-network
+
+
+  # spring boot services
+  product-service:
+    build: ./product-service
+    ports:
+      - "8100:8100"
+    depends_on:
+      product-service-db:
+        condition: service_started
+      naming-server:
+        condition: service_started
+      zipkin-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      EUREKA_URI: http://naming-server:8761/eureka
+      ZIPKIN_URI: http://zipkin-server:9411/api/v2/spans
+      PRODUCT_DB_URL: jdbc:postgresql://product-service-db:5432/product-service-db
+      KAFKA_URL: kafka:9092
+    networks:
+      - microservices-network
+
+
+  order-service:
+    build: ./order-service
+    ports:
+      - "8200:8200"
+    depends_on:
+      order-service-db:
+        condition: service_started
+      naming-server:
+        condition: service_started
+      zipkin-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      EUREKA_URI: http://naming-server:8761/eureka
+      ZIPKIN_URI: http://zipkin-server:9411/api/v2/spans
+      ORDER_DB_URL: jdbc:postgresql://order-service-db:5432/order-service-db
+      KAFKA_URL: kafka:9092
+    networks:
+      - microservices-network
+
+
+  inventory-service:
+    build: ./inventory-service
+    ports:
+      - "8300:8300"
+    depends_on:
+      inventory-service-db:
+        condition: service_started
+      naming-server:
+        condition: service_started
+      zipkin-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      EUREKA_URI: http://naming-server:8761/eureka
+      ZIPKIN_URI: http://zipkin-server:9411/api/v2/spans
+      INVENTORY_DB_URL: jdbc:postgresql://inventory-service-db:5432/inventory-service-db
+      KAFKA_URL: kafka:9092
+    networks:
+      - microservices-network
+
+
+  notification-service:
+    build: ./notification-service
+    ports:
+      - "8400:8400"
+    depends_on:
+      naming-server:
+        condition: service_started
+      zipkin-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      EUREKA_URI: http://naming-server:8761/eureka
+      ZIPKIN_URI: http://zipkin-server:9411/api/v2/spans
+      KAFKA_URL: kafka:9092
+    networks:
+      - microservices-network
+
+
+  api-gateway:
+    build: ./api-gateway
+    ports:
+      - "8765:8765"
+    depends_on:
+      naming-server:
+        condition: service_started
+      zipkin-server:
+        condition: service_healthy
+    environment:
+      EUREKA_URI: http://naming-server:8761/eureka
+      ZIPKIN_URI: http://zipkin-server:9411/api/v2/spans
+      KAFKA_URL: kafka:9092
+    networks:
+      - microservices-network
+
+
+  # tracing
+  zipkin-server:
+    image: openzipkin/zipkin:2.23
+    ports:
+      - "9411:9411"
+    volumes:
+      - zipkin-data:/zipkin
+    restart: always
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--quiet",
+          "--tries=1",
+          "-O",
+          "-",
+          "http://127.0.0.1:9411/health"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - microservices-network
+
+
+  kafka:
+    image: confluentinc/cp-kafka:7.7.0
+    container_name: kafka
+    ports:
+      - "9092:9092"
+      - "9093:9093"
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,PLAINTEXT_HOST://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "kafka-broker-api-versions",
+          "--bootstrap-server",
+          "localhost:9092"
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+    networks:
+      - microservices-network
+
+# note: we can remove the exposed ports from the docker compose services as the user interaction will be through the API Gateway.
+#       it is only there for local development.
+
+# persistent storage
+volumes:
+  product-db-data:
+  order-db-data:
+  inventory-db-data:
+  kafka-data:
+  zipkin-data:
+
+
+# shared network
+networks:
+  microservices-network:
+    driver: bridge

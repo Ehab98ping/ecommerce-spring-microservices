@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: spring-microservices
+data:
+  EUREKA_URI: http://naming-server:8761/eureka
+  ZIPKIN_URI: http://zipkin-server:9411/api/v2/spans
+  KAFKA_URL: kafka:9092
+  PRODUCT_DB_URL: jdbc:postgresql://product-service-db:5432/product-service-db
+  ORDER_DB_URL: jdbc:postgresql://order-service-db:5432/order-service-db
+  INVENTORY_DB_URL: jdbc:postgresql://inventory-service-db:5432/inventory-service-db
+  POSTGRES_USER: admin
+  PRODUCT_DB_NAME: product-service-db
+  ORDER_DB_NAME: order-service-db
+  INVENTORY_DB_NAME: inventory-service-db
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-secrets
+  namespace: spring-microservices
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: secret
